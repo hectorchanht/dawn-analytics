@@ -1,0 +1,1 @@
+{"dependencies":{"@dawn-studio/analytics":"0.1.0","posthog-js":"^1.438.7"},"name":"dawn-analytics-smoke","private":true,"type":"module","version":"0.0.0"}
