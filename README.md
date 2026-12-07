@@ -14,6 +14,10 @@ encoded once instead of copy-pasted (and drifting) across every app's
 npm i @dawn-studio/analytics posthog-js
 ```
 
+Supported `posthog-js`: **`^1.187.0`** (the peer range). That floor is the
+lowest version CI proves honours every preset key against the real SDK —
+see [CI](#ci-and-the-peer-range).
+
 ## Quickstart
 
 ```ts
@@ -75,6 +79,28 @@ input.
 - Not a capture API: use `posthog-js` directly for events.
 - Not an env/config loader: the app resolves its key and host.
 - Not a consent manager: `respect_dnt` is the floor, not a banner system.
+
+## CI and the peer range
+
+`.github/workflows/ci.yml` runs on every push, every PR and weekly:
+
+- **unit + SSR + real SDK** (Node 20 and 22) — `test/analytics.test.ts` pins
+  what is passed to `posthog.init` (mocked SDK); `test/ssr.test.ts` covers the
+  server no-op; `test/real-sdk.test.ts` runs a **real** `posthog-js` in jsdom
+  (network stubbed) and proves the SDK honours the preset: the initial
+  `$pageview` carries `app`, anonymous events skip person processing, no
+  posthog cookie, no `$autocapture`, Do-Not-Track sends nothing. Each has a
+  control case proving the test can fail.
+- **posthog-js floor / latest** — the real-SDK suite at both ends of the peer
+  range. Below 1.187.0 the SDK has no `before_send`, so the suite cannot
+  verify the preset there; hence the floor.
+- **smoke-packed** — `npm run smoke:local`: the tarball this commit would
+  publish, installed into a clean consumer, checked by `smoke/check.mjs`.
+- **smoke-published** — the same check against what npm serves today.
+- **consumers** — the fleet consumer register (shared reusable workflow in
+  [dawn-test-kit](https://github.com/hectorchanht/dawn-test-kit)): which apps
+  import this package at which range, which still use `posthog-js` directly;
+  fails on version drift.
 
 ## License
 

@@ -4,6 +4,7 @@
 // standard, init is an SSR no-op, and the identify rule throws on an
 // email even before init.
 import assert from 'node:assert';
+import { createRequire } from 'node:module';
 import {
   DAWN_ANALYTICS_DEFAULTS,
   DEFAULT_POSTHOG_HOST,
@@ -39,4 +40,5 @@ assert.throws(() => identifyUser(''), TypeError);
 identifyUser('user_123');
 resetUser();
 
-console.log('smoke OK: @dawn-studio/analytics@0.1.0 consumed from the public registry');
+const { version } = createRequire(import.meta.url)('@dawn-studio/analytics/package.json');
+console.log(`smoke OK: @dawn-studio/analytics@${version} consumed as an installed package`);

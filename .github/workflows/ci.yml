@@ -1,0 +1,96 @@
+name: ci
+
+# The shared-layer gate: a bug here ships to every Dawn app that imports
+# @dawn-studio/analytics, so nothing about it is verified "by hand only".
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 3 * * 1' # weekly: catches a new posthog-js release or a published-package break with no push here
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: unit + SSR + real SDK (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  peer-range:
+    # The peerDependencies range is a contract: prove the real SDK honours the
+    # preset at BOTH ends of it. The floor is the version in package.json's
+    # peer range; `latest` catches a new posthog-js release that drops or
+    # renames a preset key.
+    name: posthog-js ${{ matrix.posthog }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        posthog: [floor, latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: install posthog-js ${{ matrix.posthog }}
+        run: |
+          if [ "${{ matrix.posthog }}" = floor ]; then
+            v=$(node -p "require('./package.json').peerDependencies['posthog-js'].replace(/^[\^~>=]+/, '')")
+          else
+            v=latest
+          fi
+          npm i --no-save "posthog-js@$v"
+          echo "testing against posthog-js $(node -p "require('posthog-js/package.json').version")" >> "$GITHUB_STEP_SUMMARY"
+      - run: npx vitest run test/real-sdk.test.ts
+
+  smoke-packed:
+    # The tarball this commit would publish, installed into a clean consumer.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run smoke:local
+
+  smoke-published:
+    # What consumers actually install today, from the public registry.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: smoke
+      - run: node check.mjs
+        working-directory: smoke
+
+  consumers:
+    # Who imports this package across the fleet, at which version — derived
+    # live from each repo's package.json, never a hand-kept list. Fails when an
+    # adopter's range excludes the latest published version (version drift).
+    uses: hectorchanht/dawn-test-kit/.github/workflows/consumers.yml@main
+    with:
+      package: '@dawn-studio/analytics'
+      underlying: posthog-js
+    secrets: inherit
