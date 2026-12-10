@@ -1,5 +1,30 @@
 # @dawn-studio/analytics
 
+**The fleet module (start here).** Every Dawn product — game, app or site —
+reports through ONE module: [`browser/dawn-analytics.js`](browser/dawn-analytics.js),
+a hand-rolled PostHog capture client that each product inlines byte-for-byte
+(standard: 「Dawn 分析事件標準」 v1.1). This repo is its canonical home.
+
+- **Pseudonymous guardrails** (Hector 2026-11-20): a random, resettable
+  device ID (`DA.resetId()`); never bound to an account (no identify, no
+  person profiles, `$`-props dropped); no IP stored (`$ip:'0.0.0.0'` +
+  `$geoip_disable` on every event); opt-out + Do-Not-Track; never sold.
+  Pinned by `test/browser-guardrails.test.ts` — one suite, inherited by every
+  adopter because adopters carry the identical file.
+- **Adopt / update a product:** inline `browser/dawn-analytics.js` in the
+  product's HTML shell, call `DA.init({ game: '<slug>', type: 'app'|'game'|'site', version })`,
+  then prove the copy is current: `node scripts/check-inline.mjs <shell.html>`
+  (exit 1 on a stale or edited copy — wire it into the product's tests/CI).
+- **Data promise:** [`PROMISE.md`](PROMISE.md) — one canonical text, per-app
+  slots only (draft until Hector approves).
+- **Studio roll-up:** `POSTHOG_PERSONAL_API_KEY=phx_… node scripts/rollup.mjs 30`
+  — per-product distinct users, sessions and core actions; counts only, never
+  a cross-product person graph.
+
+---
+
+## The posthog-js preset (framework apps)
+
 Dawn Studio's **PostHog preset**: one privacy-first init for every Dawn app.
 
 This is not a PostHog wrapper. Apps keep using `posthog-js` directly for
@@ -67,6 +92,11 @@ initAnalytics({ app, apiKey, overrides: { capture_pageview: false } });
 ```
 
 ## The identify rule
+
+> **Not for Dawn product analytics.** The fleet standard (§2) and the
+> pseudonymous ruling forbid binding analytics to an account: Dawn products
+> must not call `identifyUser`. It stays only for non-product tooling until
+> it is retired in the next published major (follow-up on the board).
 
 `identifyUser(userId, traits?)` enforces the fleet rule: **identify by the
 app's own user id only**. An email-shaped id throws a `TypeError` — emails
