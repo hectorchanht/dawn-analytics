@@ -124,14 +124,34 @@ describe('real posthog-js honours the Dawn preset', () => {
     expect(pageview!.properties.$process_person_profile).toBe(false);
   });
 
-  it('identify turns person processing on, keyed by the app user id', async () => {
-    const { lib, posthog, events } = await freshInit();
-    lib.identifyUser('user_42', { plan: 'pro' });
+  it('guardrail: every event leaves with no IP, no geoip, no person profile', async () => {
+    const { posthog, events } = await freshInit();
+    posthog.capture('song_played', { id: 1 });
+    expect(events.length).toBeGreaterThan(1);
+    for (const e of events) {
+      expect(e.properties.$ip, e.event).toBe('0.0.0.0');
+      expect(e.properties.$geoip_disable, e.event).toBe(true);
+      expect(e.properties.$process_person_profile, e.event).toBe(false);
+    }
+  });
+
+  it('guardrail holds even if an app calls posthog.identify() directly', async () => {
+    const { posthog, events } = await freshInit();
+    posthog.identify('user_42');
     posthog.capture('after_identify');
-    const after = events.find((e) => e.event === 'after_identify');
-    expect(after!.properties.$process_person_profile).toBe(true);
-    expect(after!.properties.distinct_id).toBe('user_42');
-    expect(after!.properties.app).toBe('realapp');
+    const after = events.find((e) => e.event === 'after_identify')!;
+    // Control: the raw SDK would turn person processing on here.
+    expect(after.properties.distinct_id).toBe('user_42');
+    expect(after.properties.$process_person_profile).toBe(false);
+    expect(after.properties.$ip).toBe('0.0.0.0');
+  });
+
+  it('identifyUser is retired: throws, identity unchanged', async () => {
+    const { lib, posthog, events } = await freshInit();
+    const before = posthog.get_distinct_id();
+    expect(() => lib.identifyUser('user_42')).toThrow(/retired/);
+    posthog.capture('after_attempt');
+    expect(events.find((e) => e.event === 'after_attempt')!.properties.distinct_id).toBe(before);
   });
 
   it('every manual event carries app', async () => {

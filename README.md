@@ -46,7 +46,7 @@ see [CI](#ci-and-the-peer-range).
 ## Quickstart
 
 ```ts
-import { initAnalytics, identifyUser, resetUser } from '@dawn-studio/analytics';
+import { initAnalytics, resetUser } from '@dawn-studio/analytics';
 
 // Once, in the browser, at app startup. Key/host resolution stays in the
 // app — env var names are framework-specific (NEXT_PUBLIC_*, VITE_*, …).
@@ -56,10 +56,9 @@ initAnalytics({
   // host: 'https://eu.i.posthog.com', // default: the shared project's US host
 });
 
-// On sign-in — the app's OWN user id, never an email (an email throws).
-identifyUser(user.id, { plan: user.plan });
+// No identify: Dawn analytics is pseudonymous (see below).
 
-// On sign-out.
+// On sign-out, or a user's "reset my id": rotate the device id.
 resetUser();
 ```
 
@@ -79,9 +78,10 @@ studio"). These are the options `initAnalytics` passes to `posthog.init`:
 | `capture_pageview` | `true` | Pageviews are the basic product signal. |
 | `capture_pageleave` | `true` | Pageleave makes time-on-page measurable. |
 | `disable_session_recording` | `true` | Session replay records the DOM: a real privacy surface, plus CPU/battery cost inside mobile WebViews. An app opts in deliberately with `sessionRecording: true`. |
-| `person_profiles` | `'identified_only'` | Anonymous visitors never spawn person profiles — less PII-shaped data, less cost. Profiles exist only for users the app deliberately identifies. |
+| `person_profiles` | `'identified_only'` | Anonymous visitors never spawn person profiles. Belt and braces with the guardrail below, which turns person processing off on every event — so no profile is ever built. |
 | `persistence` | `'localStorage'` | No cookies: no cookie-consent surface, and every Dawn app lives on its own domain, so the cross-subdomain continuity cookies buy is worth nothing here. |
 | `respect_dnt` | `true` | A user's Do-Not-Track signal is an explicit opt-out. It wins. |
+| `before_send` guardrail | every event gets `$ip:'0.0.0.0'`, `$geoip_disable:true`, `$process_person_profile:false` (`DAWN_EVENT_GUARDRAIL`) | No IP stored, no person profile — the same pseudonymous guardrail as the fleet module. Wraps any `overrides.before_send` (applied before AND after it), so an override cannot drop it. |
 
 Per-app deviations go through the `overrides` option, which is merged last
 and wins over the preset — visibly, in the app's own code, where the
@@ -91,18 +91,16 @@ decision belongs:
 initAnalytics({ app, apiKey, overrides: { capture_pageview: false } });
 ```
 
-## The identify rule
+## Identify is retired (0.2.0)
 
-> **Not for Dawn product analytics.** The fleet standard (§2) and the
-> pseudonymous ruling forbid binding analytics to an account: Dawn products
-> must not call `identifyUser`. It stays only for non-product tooling until
-> it is retired in the next published major (follow-up on the board).
-
-`identifyUser(userId, traits?)` enforces the fleet rule: **identify by the
-app's own user id only**. An email-shaped id throws a `TypeError` — emails
-are PII and must never become the distinct id. Traits must be
-non-identifying (plan, locale, buckets) — never names, emails, or raw user
-input.
+Dawn analytics is pseudonymous: the fleet standard (§2) and Hector's
+2026-11-20 ruling forbid binding analytics to an account. From 0.2.0
+`identifyUser()` **always throws** (it stays exported only so an old call
+site fails loudly instead of silently identifying), and every event carries
+the guardrail above — even if an app calls `posthog.identify()` directly,
+`$process_person_profile:false` keeps PostHog from building a person
+profile. `resetUser()` stays: it rotates the anonymous device id and
+re-registers the `app` super property (which `posthog.reset()` wipes).
 
 ## What this package is not
 

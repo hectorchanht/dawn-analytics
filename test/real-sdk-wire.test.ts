@@ -8,9 +8,9 @@
 // empties the shared dashboard. This file lets events through to a stubbed
 // network and inspects the requests. Nothing leaves the process.
 //
-// Also covered here: $pageleave (capture_pageleave in the preset), identity
-// surviving a page reload (persistence 'localStorage'), and identifyUser()
-// before init leaving no stale identity.
+// Also covered here: $pageleave (capture_pageleave in the preset), the
+// device id surviving a page reload (persistence 'localStorage'), and the
+// retired identifyUser() before init leaving no stale identity.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const jsdomStorage = (globalThis as unknown as { jsdom?: { window: Window } }).jsdom?.window
@@ -113,6 +113,24 @@ async function freshInit(
   return { lib, posthog, events };
 }
 
+/** Parse an uncompressed ingest body (raw JSON, or `data=` urlencoded JSON/base64). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function decodeBody(body: string): any[] {
+  const tryJson = (t: string) => {
+    try {
+      const v = JSON.parse(t);
+      return Array.isArray(v) ? v : v?.batch ?? [v];
+    } catch {
+      return null;
+    }
+  };
+  const direct = tryJson(body);
+  if (direct) return direct;
+  const data = new URLSearchParams(body).get('data');
+  if (!data) return [];
+  return tryJson(data) ?? tryJson(Buffer.from(data, 'base64').toString('utf8')) ?? [];
+}
+
 /** Event-ingest requests (not remote config / flags). */
 function ingest(host: string) {
   return requests.filter((r) => r.url.startsWith(host) && /\/(e|i\/v0\/e|batch|capture)\/?(\?|$)/.test(r.url));
@@ -147,6 +165,18 @@ describe('real posthog-js: events reach the wire', () => {
     expect(requests.filter((r) => r.url.startsWith(lib.DEFAULT_POSTHOG_HOST))).toEqual([]);
   });
 
+  it('the guardrail is in what actually leaves: $ip 0.0.0.0, geoip off, no person profile', async () => {
+    const { lib, posthog } = await freshInit({ overrides: { disable_compression: true } });
+    posthog.capture('wire_guardrail');
+    await tick();
+    const bodies = ingest(lib.DEFAULT_POSTHOG_HOST).map((r) => decodeBody(r.body));
+    const ev = bodies.flat().find((e) => e?.event === 'wire_guardrail');
+    expect(ev, `bodies: ${JSON.stringify(bodies).slice(0, 400)}`).toBeDefined();
+    expect(ev.properties.$ip).toBe('0.0.0.0');
+    expect(ev.properties.$geoip_disable).toBe(true);
+    expect(ev.properties.$process_person_profile).toBe(false);
+  });
+
   it('a Do-Not-Track browser sends no ingest request at all', async () => {
     Object.defineProperty(window.navigator, 'doNotTrack', { configurable: true, value: '1' });
     const { lib, posthog } = await freshInit();
@@ -168,24 +198,24 @@ describe('real posthog-js: capture_pageleave', () => {
   });
 });
 
-describe('real posthog-js: identity across a page reload (localStorage persistence)', () => {
-  it('an identified user stays identified after reload, and events still carry app', async () => {
+describe('real posthog-js: device id across a page reload (localStorage persistence)', () => {
+  it('the anonymous device id survives reload, and events still carry app', async () => {
     const first = await freshInit({ drop: true });
-    first.lib.identifyUser('user_reload');
+    const deviceId = first.posthog.get_distinct_id();
     // "Reload": fresh module graph + fresh SDK singleton, same localStorage.
     const second = await freshInit({ drop: true });
     second.posthog.capture('after_reload');
     const ev = second.events.find((e) => e.event === 'after_reload')!;
-    expect(ev.properties.distinct_id).toBe('user_reload');
+    expect(ev.properties.distinct_id).toBe(deviceId);
     expect(ev.properties.app).toBe('wireapp');
   });
 });
 
-describe('real posthog-js: identifyUser before init', () => {
-  it('leaves no stale identity — events after init are anonymous', async () => {
+describe('real posthog-js: identifyUser (retired) before init', () => {
+  it('throws and leaves no stale identity — events after init are anonymous', async () => {
     vi.resetModules();
     const lib = await import('../src/index.js');
-    lib.identifyUser('too_early');
+    expect(() => lib.identifyUser('too_early')).toThrow(/retired/);
     const posthog = (await import('posthog-js')).default;
     const events: CapturedEvent[] = [];
     lib.initAnalytics({

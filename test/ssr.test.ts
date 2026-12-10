@@ -33,15 +33,15 @@ describe('SSR (no window)', () => {
     vi.resetModules();
     const lib = await import('../src/index.js');
     expect(() => lib.initAnalytics({ app: '', apiKey: 'k' })).toThrow(TypeError);
-    expect(() => lib.identifyUser('someone@example.com')).toThrow(/email/);
+    expect(() => lib.identifyUser('user_1')).toThrow(/retired/);
   });
 
-  it('identifyUser / resetUser never reach the SDK on the server', async () => {
+  it('resetUser never reaches the SDK on the server; identifyUser throws', async () => {
     vi.resetModules();
     const lib = await import('../src/index.js');
     const ph = (await import('posthog-js')).default as unknown as Record<string, ReturnType<typeof vi.fn>>;
     lib.initAnalytics({ app: 'ssr', apiKey: 'phc_ssr' });
-    lib.identifyUser('user_1');
+    expect(() => lib.identifyUser('user_1')).toThrow(/retired/);
     lib.resetUser();
     expect(ph.identify).not.toHaveBeenCalled();
     expect(ph.reset).not.toHaveBeenCalled();

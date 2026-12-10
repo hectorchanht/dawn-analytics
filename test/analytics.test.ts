@@ -44,6 +44,7 @@ describe('initAnalytics', () => {
       persistence: 'localStorage',
       respect_dnt: true,
       api_host: 'https://us.i.posthog.com',
+      before_send: expect.any(Function),
     });
   });
 
@@ -116,32 +117,57 @@ describe('initAnalytics', () => {
   });
 });
 
-describe('identifyUser', () => {
-  it('identifies by the app user id, with traits', async () => {
+describe('identifyUser (retired in 0.2.0)', () => {
+  it('throws for any input, before or after init, and never reaches the SDK', async () => {
     const { lib, ph } = await freshModule();
+    expect(() => lib.identifyUser('user_123')).toThrow(/retired/);
     lib.initAnalytics(BASE);
-    lib.identifyUser('user_123', { plan: 'pro' });
-    expect(ph.identify).toHaveBeenCalledWith('user_123', { plan: 'pro' });
-  });
-
-  it('refuses an email address as the user id', async () => {
-    const { lib, ph } = await freshModule();
-    lib.initAnalytics(BASE);
-    expect(() => lib.identifyUser('someone@example.com')).toThrow(/email/);
+    expect(() => lib.identifyUser('user_123', { plan: 'pro' })).toThrow(/retired/);
+    expect(() => lib.identifyUser('someone@example.com')).toThrow(/retired/);
     expect(ph.identify).not.toHaveBeenCalled();
   });
+});
 
-  it('refuses an empty id', async () => {
-    const { lib } = await freshModule();
+describe('per-event guardrail (before_send)', () => {
+  function beforeSendOf(ph: PhMock) {
+    return ph.init.mock.calls[0][1].before_send as (e: unknown) => any;
+  }
+
+  it('stamps $ip 0.0.0.0, $geoip_disable and $process_person_profile:false on every event', async () => {
+    const { lib, ph } = await freshModule();
     lib.initAnalytics(BASE);
-    expect(() => lib.identifyUser('  ')).toThrow(TypeError);
+    const out = beforeSendOf(ph)({ event: 'x', properties: { $ip: '203.0.113.9', $process_person_profile: true, a: 1 } });
+    expect(out.properties).toEqual({ a: 1, ...lib.DAWN_EVENT_GUARDRAIL });
+    expect(lib.DAWN_EVENT_GUARDRAIL).toEqual({ $ip: '0.0.0.0', $geoip_disable: true, $process_person_profile: false });
   });
 
-  it('validates the id even before init, then no-ops', async () => {
+  it('wraps a caller before_send: it sees the guarded event and cannot undo the guardrail', async () => {
     const { lib, ph } = await freshModule();
-    expect(() => lib.identifyUser('a@b.co')).toThrow(/email/);
-    lib.identifyUser('user_123');
-    expect(ph.identify).not.toHaveBeenCalled();
+    const seen: unknown[] = [];
+    lib.initAnalytics({
+      ...BASE,
+      overrides: {
+        before_send: ((e: any) => {
+          seen.push(e.properties.$ip);
+          e.properties.$ip = '198.51.100.1';
+          e.properties.$process_person_profile = true;
+          return e;
+        }) as never,
+      },
+    });
+    const out = beforeSendOf(ph)({ event: 'x', properties: {} });
+    expect(seen).toEqual(['0.0.0.0']);
+    expect(out.properties.$ip).toBe('0.0.0.0');
+    expect(out.properties.$process_person_profile).toBe(false);
+  });
+
+  it('a caller before_send that drops the event (null) still drops it; arrays of hooks are honoured', async () => {
+    const { lib, ph } = await freshModule();
+    const second = vi.fn((e) => e);
+    lib.initAnalytics({ ...BASE, overrides: { before_send: [(() => null) as never, second as never] } });
+    expect(beforeSendOf(ph)({ event: 'x', properties: {} })).toBeNull();
+    expect(second).not.toHaveBeenCalled();
+    expect(beforeSendOf(ph)(null)).toBeNull();
   });
 });
 
@@ -153,5 +179,8 @@ describe('resetUser', () => {
     lib.initAnalytics(BASE);
     lib.resetUser();
     expect(ph.reset).toHaveBeenCalledTimes(1);
+    // posthog.reset() wipes super properties: the app tag is re-registered.
+    expect(ph.register).toHaveBeenLastCalledWith({ app: 'testapp' });
+    expect(ph.register).toHaveBeenCalledTimes(2);
   });
 });

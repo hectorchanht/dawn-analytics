@@ -2,7 +2,7 @@
 // @vitest-environment-options {"url":"https://realapp.test/"}
 //
 // Sign-in / sign-out lifecycle against a REAL posthog-js (no vi.mock).
-// real-sdk.test.ts covers init + identify; nothing covered resetUser() or
+// real-sdk.test.ts covers init + the guardrail; nothing covered resetUser() or
 // the sessionRecording opt-in against the real SDK. The fleet contract is
 // "every event carries { app }" — including events after sign-out.
 //
@@ -92,30 +92,23 @@ afterEach(() => {
 });
 
 describe('real posthog-js: sign-out via resetUser()', () => {
-  it('drops the identified distinct id and returns to anonymous (no person processing)', async () => {
+  it('rotates the device id (new anonymous distinct id, no person processing)', async () => {
     const { lib, posthog, events } = await freshInit();
-    lib.identifyUser('user_7');
-    posthog.capture('signed_in_event');
+    posthog.capture('before_reset');
     lib.resetUser();
-    posthog.capture('signed_out_event');
+    posthog.capture('after_reset');
 
-    const before = events.find((e) => e.event === 'signed_in_event')!;
-    const after = events.find((e) => e.event === 'signed_out_event')!;
-    expect(before.properties.distinct_id).toBe('user_7');
-    expect(after.properties.distinct_id).not.toBe('user_7');
+    const before = events.find((e) => e.event === 'before_reset')!;
+    const after = events.find((e) => e.event === 'after_reset')!;
+    expect(after.properties.distinct_id).not.toBe(before.properties.distinct_id);
     expect(after.properties.$process_person_profile).toBe(false);
+    expect(after.properties.$ip).toBe('0.0.0.0');
   });
 
-  // KNOWN BUG (found 2026-12-07, not fixed here — test-only change):
-  // resetUser() calls posthog.reset(), which wipes ALL registered super
-  // properties, including { app }. Every event after sign-out lands in the
-  // shared project with no app tag — unattributable. Likely fix in
-  // src/index.ts: re-register { app: initializedApp } right after reset().
-  // `it.fails` keeps CI green while the bug stands; once fixed, this test
-  // starts failing — change it back to `it`.
-  it.fails('events after sign-out still carry the app super property', async () => {
+  // Regression (bug found 2026-12-07, fixed in 0.2.0): posthog.reset()
+  // wipes ALL super properties, including { app }; resetUser() re-registers.
+  it('events after reset still carry the app super property', async () => {
     const { lib, posthog, events } = await freshInit();
-    lib.identifyUser('user_8');
     lib.resetUser();
     posthog.capture('after_reset');
     const after = events.find((e) => e.event === 'after_reset');

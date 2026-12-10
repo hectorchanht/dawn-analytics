@@ -119,38 +119,19 @@ describe('initAnalytics input validation', () => {
   });
 });
 
-describe('identifyUser edge cases', () => {
-  it('refuses a whitespace-padded email (trimmed before the check)', async () => {
-    const { lib, ph } = await freshModule();
-    lib.initAnalytics(BASE);
-    expect(() => lib.identifyUser('  someone@example.com  ')).toThrow(/email/);
-    expect(ph.identify).not.toHaveBeenCalled();
-  });
-
+describe('identifyUser edge cases (retired)', () => {
   it.each([
-    ['uppercase email', 'SOMEONE@EXAMPLE.COM'],
-    ['plus-addressed email', 'a+tag@mail.example.co.uk'],
-  ])('refuses %s', async (_label, id) => {
-    const { lib } = await freshModule();
-    lib.initAnalytics(BASE);
-    expect(() => lib.identifyUser(id)).toThrow(/email/);
-  });
-
-  it('refuses a non-string id', async () => {
+    ['app user id', 'usr_01HXYZ'],
+    ['uuid', '2f1c9b9e-6a43-4c8e-9a52-0e3f5b1d7c11'],
+    ['email', 'someone@example.com'],
+    ['empty', ''],
+    ['non-string', 123 as never],
+    ['undefined', undefined as never],
+  ])('throws for %s — no input slips through to identify', async (_label, id) => {
     const { lib, ph } = await freshModule();
     lib.initAnalytics(BASE);
-    expect(() => lib.identifyUser(123 as never)).toThrow(TypeError);
-    expect(() => lib.identifyUser(undefined as never)).toThrow(TypeError);
+    expect(() => lib.identifyUser(id)).toThrow(/retired/);
     expect(ph.identify).not.toHaveBeenCalled();
-  });
-
-  it('accepts uuid / prefixed ids; omitted traits pass as undefined', async () => {
-    const { lib, ph } = await freshModule();
-    lib.initAnalytics(BASE);
-    lib.identifyUser('2f1c9b9e-6a43-4c8e-9a52-0e3f5b1d7c11');
-    lib.identifyUser('usr_01HXYZ');
-    expect(ph.identify).toHaveBeenNthCalledWith(1, '2f1c9b9e-6a43-4c8e-9a52-0e3f5b1d7c11', undefined);
-    expect(ph.identify).toHaveBeenNthCalledWith(2, 'usr_01HXYZ', undefined);
   });
 
   it('resetUser can be called repeatedly after init', async () => {
