@@ -246,5 +246,12 @@ describe('canonical inline checker', () => {
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/1\.1\.0/);
     expect(mod.checkText('<html></html>').ok).toBe(false);
+    // --write path: a stale copy is brought current, surrounding markup kept
+    const page = `<head><script>\n${SRC.replace("$lib_version: '1.2.0'", "$lib_version: '1.1.0'")}\nDA.init({ game: 'x' });\n</script></head>`;
+    const synced = mod.syncText(page);
+    expect(mod.checkText(synced).ok).toBe(true);
+    expect(synced).toContain("DA.init({ game: 'x' });");
+    expect(synced.startsWith('<head><script>')).toBe(true);
+    expect(mod.syncText('<html></html>')).toBeNull();
   });
 });
