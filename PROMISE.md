@@ -6,7 +6,7 @@ this text, or change its published promise to it, before that approval
 After approval, every Dawn product uses exactly this text with only the two
 slots filled; a product never words its own promise.
 
-The text describes what `browser/dawn-analytics.js` v1.2.0 actually sends, and
+The text describes what `browser/dawn-analytics.js` v1.3.0 actually sends, and
 the guardrail suite (`test/browser-guardrails.test.ts`) pins each claim. If the
 module changes what it collects, this file changes in the same commit.
 
@@ -24,6 +24,9 @@ module changes what it collects, this file changes in the same commit.
 > What we record with that ID: **{events}**, the time, the app version, the
 > screen language, and whether you are on a phone, tablet or computer. Nothing
 > else — no names, no searches or text you type, no amounts.
+>
+> If {App} hits an error, we also record the error message — with any text
+> you typed taken out — and where in the app it happened, so we can fix it.
 
 ## 繁體中文
 
@@ -35,6 +38,8 @@ module changes what it collects, this file changes in the same commit.
 >
 > 我們以此 ID 記錄的只有：**{events}**、時間、App 版本、介面語言，以及你用手機、平板或電腦。
 > 除此以外一概不收：不收姓名、不收搜尋字或你輸入的文字、不收金額。
+>
+> 若 {App} 出錯，我們亦會記錄錯誤訊息（已刪去你輸入的文字）及出錯位置，以便修正。
 
 ## Filling the slots
 
@@ -55,6 +60,7 @@ module changes what it collects, this file changes in the same commit.
 | different in every Dawn app | each product is its own origin, so its own localStorage | browser same-origin policy |
 | reset any time | `DA.resetId()` | `resetId swaps in a fresh random ID…` |
 | switch counting off | `DA.setOptOut(true)`, Do-Not-Track | `setOptOut(true)…`, `DNT=1…` |
+| error message, text you typed taken out | one `error` event per uncaught error / unhandled rejection: message with quoted text, e-mail addresses, 5+ digit numbers and URL queries stripped (≤200 chars), file path, line, col, page path; no stack; ≤5 per page load; off with counting off / DNT | `test/browser-errors.test.ts` (`no PII`, `opt-out`, `rate cap`) |
 
 Belt and braces (recommended, needs the PostHog project admin): turn on
 **Project settings → IP data capture → Discard client IP data** for project

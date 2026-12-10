@@ -25,6 +25,11 @@ const SRC = readFileSync(
   'utf8',
 );
 
+// The module's current version string, so "make it stale" really changes it
+// whatever version is canonical (a hard-coded one silently stops replacing).
+const CUR = /\$lib_version: '[^']+'/.exec(SRC)![0];
+if (CUR === "$lib_version: '1.1.0'") throw new Error('canonical module cannot be 1.1.0 (used as the stale marker)');
+
 type Ev = { event: string; distinct_id: string; properties: Record<string, unknown> };
 type DA = {
   init: (o: Record<string, unknown>) => void;
@@ -243,13 +248,13 @@ describe('canonical inline checker', () => {
     const mod = await import('../scripts/check-inline.mjs');
     const html = `<script>\n${SRC}\n</script>`;
     expect(mod.checkText(html).ok).toBe(true);
-    const stale = html.replace("$lib_version: '1.2.0'", "$lib_version: '1.1.0'");
+    const stale = html.replace(CUR, "$lib_version: '1.1.0'");
     const r = mod.checkText(stale);
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/1\.1\.0/);
     expect(mod.checkText('<html></html>').ok).toBe(false);
     // --write path: a stale copy is brought current, surrounding markup kept
-    const page = `<head><script>\n${SRC.replace("$lib_version: '1.2.0'", "$lib_version: '1.1.0'")}\nDA.init({ game: 'x' });\n</script></head>`;
+    const page = `<head><script>\n${SRC.replace(CUR, "$lib_version: '1.1.0'")}\nDA.init({ game: 'x' });\n</script></head>`;
     const synced = mod.syncText(page);
     expect(mod.checkText(synced).ok).toBe(true);
     expect(synced).toContain("DA.init({ game: 'x' });");
@@ -278,7 +283,7 @@ describe('canonical inline checker', () => {
     const page = `<script>\n${SRC}\n</script>`;
     const okFetch = async () => new Response(page, { status: 200 });
     expect(mod.checkText(await mod.readSource('https://x.test/', okFetch)).ok).toBe(true);
-    const stale = page.replace("$lib_version: '1.2.0'", "$lib_version: '1.1.0'");
+    const stale = page.replace(CUR, "$lib_version: '1.1.0'");
     const staleFetch = async () => new Response(stale, { status: 200 });
     expect(mod.checkText(await mod.readSource('https://x.test/', staleFetch)).ok).toBe(false);
     const deadFetch = async () => new Response(page, { status: 404 });

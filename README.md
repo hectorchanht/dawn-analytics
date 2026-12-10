@@ -2,7 +2,7 @@
 
 **The fleet module (start here).** Every Dawn product — game, app or site —
 reports through ONE module: [`browser/dawn-analytics.js`](browser/dawn-analytics.js),
-a hand-rolled PostHog capture client that each product inlines byte-for-byte
+a hand-rolled PostHog capture client (`$lib_version` **1.3.0**) that each product inlines byte-for-byte
 (standard: 「Dawn 分析事件標準」 v1.1). This repo is its canonical home.
 
 - **Pseudonymous guardrails** (Hector 2026-11-20): a random, resettable
@@ -11,6 +11,14 @@ a hand-rolled PostHog capture client that each product inlines byte-for-byte
   `$geoip_disable` on every event); opt-out + Do-Not-Track; never sold.
   Pinned by `test/browser-guardrails.test.ts` — one suite, inherited by every
   adopter because adopters carry the identical file.
+- **Client error capture (module v1.3.0):** uncaught errors and unhandled
+  promise rejections each send ONE `error` event (`error_kind`, scrubbed
+  `message`, `source` file, `line`, `col`, `page_path`; no stack, no query
+  strings, quoted text / e-mails / long numbers stripped), at most 5 per page
+  load and the same error once. On by default; a product opts out with
+  `DA.init({ …, errors: false })`; a user's opt-out / DNT stops it too.
+  Pinned by `test/browser-errors.test.ts` (real jsdom page, a thrown error →
+  exactly one event).
 - **Adopt / update a product:** inline `browser/dawn-analytics.js` in the
   product's HTML shell, call `DA.init({ game: '<slug>', type: 'app'|'game'|'site', version })`,
   then prove the copy is current: `node scripts/check-inline.mjs <shell.html>`, and after deploy against the live page: `node scripts/check-inline.mjs https://<product>/` (read-only; a dead page fails)
