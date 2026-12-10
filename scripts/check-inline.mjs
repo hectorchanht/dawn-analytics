@@ -5,10 +5,11 @@
 // The fleet inlines the module into each product's HTML shell (no build step
 // in most products), so copies can go stale. This is the seam that catches it:
 //   node scripts/check-inline.mjs path/to/app.html [more.html …]
+//   node scripts/check-inline.mjs --write path/to/app.html …   (update stale copies in place)
 // Exit 0 = every file carries the current module; exit 1 = a file has no
 // module, or a stale/edited one (its $lib_version is printed).
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +35,17 @@ export function md5(s) {
   return createHash('md5').update(s).digest('hex');
 }
 
+/**
+ * The text with its inlined module replaced by the canonical one (null when
+ * the text carries no module). Only the module block changes; the product's
+ * own DA.init / call sites around it are left as they are.
+ */
+export function syncText(text, canon = canonical()) {
+  const block = extractModule(text);
+  if (!block) return null;
+  return text.replace(block, () => canon);
+}
+
 /** { ok, reason } for one text against the canonical module. */
 export function checkText(text, canon = canonical()) {
   const block = extractModule(text);
@@ -47,13 +59,18 @@ export function checkText(text, canon = canonical()) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const files = process.argv.slice(2);
+  const write = process.argv[2] === '--write';
+  const files = process.argv.slice(write ? 3 : 2);
   if (!files.length) {
     console.error('usage: check-inline.mjs <file> [file…]');
     process.exit(2);
   }
   let bad = 0;
   for (const f of files) {
+    if (write) {
+      const next = syncText(readFileSync(f, 'utf8'));
+      if (next !== null) writeFileSync(f, next);
+    }
     const r = checkText(readFileSync(f, 'utf8'));
     console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${f}: ${r.reason}`);
     if (!r.ok) bad++;
