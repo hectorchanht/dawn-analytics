@@ -5,7 +5,9 @@
 // the ONE fleet module, browser/dawn-analytics.js. Every adopter inlines that
 // file byte-for-byte (scripts/check-inline.mjs proves it), so this suite is
 // inherited by every adopter. Each test fails if its guardrail breaks.
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -253,6 +255,20 @@ describe('canonical inline checker', () => {
     expect(synced).toContain("DA.init({ game: 'x' });");
     expect(synced.startsWith('<head><script>')).toBe(true);
     expect(mod.syncText('<html></html>')).toBeNull();
+  });
+
+  it('CLI still runs when reached through a symlinked path (no silent exit 0)', () => {
+    const scripts = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
+    const tmp = mkdtempSync(join(tmpdir(), 'ci-link-'));
+    try {
+      const link = join(tmp, 'scripts');
+      symlinkSync(scripts, link);
+      const r = spawnSync(process.execPath, [join(link, 'check-inline.mjs'), join(tmp, 'missing.html')], { encoding: 'utf8' });
+      expect(r.status).toBe(1);
+      expect(r.stdout).toMatch(/^FAIL /m);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it('reads a live page by URL and never passes a dead one', async () => {

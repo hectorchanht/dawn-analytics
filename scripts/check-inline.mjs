@@ -10,7 +10,7 @@
 // Exit 0 = every file carries the current module; exit 1 = a file has no
 // module, or a stale/edited one (its $lib_version is printed).
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,7 +76,17 @@ export async function readSource(arg, fetchImpl = globalThis.fetch) {
   return res.text();
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Compare real paths: run through a symlink (macOS /var → /private/var temp
+// dirs) the raw argv path differs, and the CLI once exited 0 printing nothing.
+const isMain = (() => {
+  try {
+    return !!process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+})();
+
+if (isMain) {
   const write = process.argv[2] === '--write';
   const files = process.argv.slice(write ? 3 : 2);
   if (!files.length) {
