@@ -13,7 +13,7 @@ a hand-rolled PostHog capture client that each product inlines byte-for-byte
   adopter because adopters carry the identical file.
 - **Adopt / update a product:** inline `browser/dawn-analytics.js` in the
   product's HTML shell, call `DA.init({ game: '<slug>', type: 'app'|'game'|'site', version })`,
-  then prove the copy is current: `node scripts/check-inline.mjs <shell.html>`
+  then prove the copy is current: `node scripts/check-inline.mjs <shell.html>`, and after deploy against the live page: `node scripts/check-inline.mjs https://<product>/` (read-only; a dead page fails)
   (exit 1 on a stale or edited copy — wire it into the product's tests/CI).
 - **Data promise:** [`PROMISE.md`](PROMISE.md) — one canonical text, per-app
   slots only (draft until Hector approves).

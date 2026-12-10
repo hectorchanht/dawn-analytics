@@ -254,4 +254,18 @@ describe('canonical inline checker', () => {
     expect(synced.startsWith('<head><script>')).toBe(true);
     expect(mod.syncText('<html></html>')).toBeNull();
   });
+
+  it('reads a live page by URL and never passes a dead one', async () => {
+    const mod = await import('../scripts/check-inline.mjs');
+    expect(mod.isUrl('https://nighthunt.dawnstudio.app/play/')).toBe(true);
+    expect(mod.isUrl('play/index.html')).toBe(false);
+    const page = `<script>\n${SRC}\n</script>`;
+    const okFetch = async () => new Response(page, { status: 200 });
+    expect(mod.checkText(await mod.readSource('https://x.test/', okFetch)).ok).toBe(true);
+    const stale = page.replace("$lib_version: '1.2.0'", "$lib_version: '1.1.0'");
+    const staleFetch = async () => new Response(stale, { status: 200 });
+    expect(mod.checkText(await mod.readSource('https://x.test/', staleFetch)).ok).toBe(false);
+    const deadFetch = async () => new Response(page, { status: 404 });
+    await expect(mod.readSource('https://x.test/', deadFetch)).rejects.toThrow(/HTTP 404/);
+  });
 });
