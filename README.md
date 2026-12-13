@@ -2,7 +2,7 @@
 
 **The fleet module (start here).** Every Dawn product — game, app or site —
 reports through ONE module: [`browser/dawn-analytics.js`](browser/dawn-analytics.js),
-a hand-rolled PostHog capture client (`$lib_version` **1.3.0**) that each product inlines byte-for-byte
+a hand-rolled PostHog capture client (`$lib_version` **1.4.0**) that each product inlines byte-for-byte
 (standard: 「Dawn 分析事件標準」 v1.1). This repo is its canonical home.
 
 - **Pseudonymous guardrails** (Hector 2026-11-20): a random, resettable
@@ -15,7 +15,7 @@ a hand-rolled PostHog capture client (`$lib_version` **1.3.0**) that each produc
   promise rejections each send ONE `error` event (`error_kind`, scrubbed
   `message`, `source` file, `line`, `col`, `page_path`; no stack, no query
   strings, quoted text / e-mails / long numbers stripped), at most 5 per page
-  load and the same error once. On by default; a product opts out with
+  load (`errorLimit`) and the same error once. On by default; a product opts out with
   `DA.init({ …, errors: false })`; a user's opt-out / DNT stops it too.
   Pinned by `test/browser-errors.test.ts` (real jsdom page, a thrown error →
   exactly one event).
@@ -72,6 +72,59 @@ resetUser();
 
 `initAnalytics` is browser-only (a no-op during SSR) and idempotent — safe
 to call from a provider's effect or a root layout's `onMount`.
+
+## Options
+
+Every setting is an option; every default is exported as a frozen object that
+the code itself reads, so you read or spread it instead of copying literals.
+All options are optional and backwards compatible: leave one out and you get
+exactly the pre-option behaviour. The privacy guardrail
+(`DAWN_EVENT_GUARDRAIL`: `$ip:'0.0.0.0'`, `$geoip_disable`,
+`$process_person_profile:false`) is **not** an option, by design — no option
+or override can drop it.
+
+### `initAnalytics(options)` — defaults in `DEFAULT_INIT_OPTIONS`
+
+```ts
+import { DEFAULT_INIT_OPTIONS, initAnalytics } from '@dawn-studio/analytics';
+initAnalytics({ app: 'openmusic', apiKey, ...DEFAULT_INIT_OPTIONS, host: 'https://eu.i.posthog.com' });
+```
+
+| option | type | default | why |
+| --- | --- | --- | --- |
+| `app` | `string` | — (required) | fleet tag, registered as the `app` super property; the shared project is unusable without it |
+| `apiKey` | `string` | — (required) | the app's public PostHog client key; key resolution stays in the app (env var names are framework-specific) |
+| `host` | `string` | `'https://us.i.posthog.com'` | ingest host of the shared dawn-studio project; set the EU host for an EU project. Also exported as `DEFAULT_POSTHOG_HOST` |
+| `sessionRecording` | `boolean` | `false` | replay records the DOM (privacy surface, WebView CPU/battery); an app opts in deliberately |
+| `overrides` | `Partial<PostHogConfig>` | — | escape hatch merged last over the preset (`DAWN_ANALYTICS_DEFAULTS`); the guardrail still wraps it |
+
+### Fleet module `DA.init(options)` — defaults in `DA.DEFAULT_OPTIONS`
+
+The inlined module reads its defaults from the frozen `DA.DEFAULT_OPTIONS`
+(module v1.4.0). A product passes what it needs; the per-rollout key/host
+literals are now just the defaults of `key` / `host`.
+
+```js
+DA.init({ game: 'openmusic', type: 'app', version: 'v12', host: 'https://eu.i.posthog.com', key: 'phc_…' });
+```
+
+| option | type | default | why |
+| --- | --- | --- | --- |
+| `game` | `string` | `''` | product slug, sent as the fleet-wide `game` property (historical name, shared by games/apps/sites) |
+| `type` | `'game' \| 'app' \| 'site'` | `'game'` | sent as `product_type` |
+| `version` | `string` | `''` | build tag, sent as `game_version` |
+| `key` | `string` | the shared project's `phc_…` key | PostHog public client key; `''` makes the module inert (a product never breaks because analytics is unconfigured) |
+| `host` | `string` | `'https://us.i.posthog.com'` | ingest host; batches POST to `<host>/batch/` (a trailing slash is tolerated) |
+| `errors` | `boolean` | `true` | client error capture; `false` opts the product out |
+| `flushIntervalMs` | `number` | `5000` | how often the queue is flushed, ms |
+| `batchSize` | `number` | `10` | queue length that flushes at once |
+| `errorLimit` | `number` | `5` | `error` events per page load (`0` = none); bounds noise from an error loop |
+| `errorMessageMaxLength` | `number` | `200` | characters of the scrubbed error message kept |
+| `storagePrefix` | `string` | `'dawn'` | localStorage keys become `<prefix>-anon-id`, `<prefix>-analytics-off`, `<prefix>-last-visit`; call `DA.setOptOut` after `DA.init` so it uses the same prefix |
+
+A value of the wrong kind (a non-number, a negative size, an empty host or
+prefix) keeps its default instead of breaking the product. Pinned by
+`test/browser-options.test.ts`.
 
 ## The Dawn defaults — defaults are decisions
 

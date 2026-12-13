@@ -36,8 +36,20 @@
 import posthog from 'posthog-js';
 import type { PostHogConfig } from 'posthog-js';
 
-/** Ingest host of the shared dawn-studio PostHog project. */
-export const DEFAULT_POSTHOG_HOST = 'https://us.i.posthog.com';
+/**
+ * Defaults of every optional InitAnalyticsOptions key — the values
+ * initAnalytics() itself reads. Frozen: spread it to derive your own.
+ * (`app` and `apiKey` are required and have no default.)
+ */
+export const DEFAULT_INIT_OPTIONS = Object.freeze({
+  /** Ingest host of the shared dawn-studio PostHog project. */
+  host: 'https://us.i.posthog.com',
+  /** Session recording is OFF fleet-wide. */
+  sessionRecording: false,
+} as const satisfies Required<Pick<InitAnalyticsOptions, 'host' | 'sessionRecording'>>);
+
+/** Ingest host of the shared dawn-studio PostHog project (= DEFAULT_INIT_OPTIONS.host). */
+export const DEFAULT_POSTHOG_HOST: string = DEFAULT_INIT_OPTIONS.host;
 
 export interface InitAnalyticsOptions {
   /**
@@ -47,11 +59,12 @@ export interface InitAnalyticsOptions {
   app: string;
   /** The app's public PostHog client key (safe to ship in a bundle). */
   apiKey: string;
-  /** Ingest host. Defaults to the shared project's US host. */
+  /** Ingest host. Default `DEFAULT_INIT_OPTIONS.host` (the shared project's US host). */
   host?: string;
   /**
    * Session recording is OFF fleet-wide. Only an app that has made a
-   * deliberate privacy call passes true here.
+   * deliberate privacy call passes true here. Default
+   * `DEFAULT_INIT_OPTIONS.sessionRecording` (false).
    */
   sessionRecording?: boolean;
   /**
@@ -138,8 +151,8 @@ export function initAnalytics(options: InitAnalyticsOptions): boolean {
 
   const config: Partial<PostHogConfig> = {
     ...DAWN_ANALYTICS_DEFAULTS,
-    api_host: options.host ?? DEFAULT_POSTHOG_HOST,
-    ...(options.sessionRecording ? { disable_session_recording: false } : {}),
+    api_host: options.host ?? DEFAULT_INIT_OPTIONS.host,
+    ...((options.sessionRecording ?? DEFAULT_INIT_OPTIONS.sessionRecording) ? { disable_session_recording: false } : {}),
     ...options.overrides,
     // Last, so no override removes it: the caller's hook runs inside it.
     before_send: guardedBeforeSend(options.overrides?.before_send) as unknown as PostHogConfig['before_send'],

@@ -18,11 +18,17 @@
  * rejections each become ONE `error` event — error_kind, message, source
  * file, line, col, page path. No stack; quoted text, e-mail addresses, long
  * numbers and URL queries are stripped from the message; paths carry no
- * query or fragment. At most 5 per page load, the same error once. Pinned by
+ * query or fragment. At most errorLimit (5) per page load, the same error once. Pinned by
  * test/browser-errors.test.ts. Listeners are added, never assigned, so a
  * product's own window.onerror keeps working.
  * If PH_KEY is empty the module is a silent no-op (games must never break
  * because analytics is unconfigured or blocked).
+ *
+ * Options (v1.4.0, all optional; defaults in the frozen DA.DEFAULT_OPTIONS,
+ * which this module itself reads): key, host, flushIntervalMs, batchSize,
+ * errorLimit, errorMessageMaxLength, storagePrefix, plus game/type/version/
+ * errors. The privacy guardrail ($ip / $geoip_disable /
+ * $process_person_profile, no '$' caller props) is NOT an option.
  *
  * Usage per product (inline this file, then):
  *   DA.init({ game: 'nighthunt', version: 'nighthunt-v6-...' });
@@ -36,14 +42,24 @@
 (function () {
   'use strict';
 
-  /* ===== CONFIG — the ONLY lines that change per rollout ===== */
+  /* ===== DEFAULTS — a product overrides any of these per call: DA.init({ key, host, ... }) ===== */
   var PH_KEY = 'phc_Dn2EebGR8eVrLKfQwArtfwxE4cUKQq2NPhwMRph4LqUf'; // PostHog project API key (public client key, phc_...). Empty = inert. Filled 2026-11-30 (Default project 657661, US cloud).
-  var PH_HOST = 'https://us.i.posthog.com'; // Confirm region at key pickup: US cloud = us.i.posthog.com, EU cloud = eu.i.posthog.com.
-  /* ============================================================ */
+  var PH_HOST = 'https://us.i.posthog.com'; // US cloud = us.i.posthog.com, EU cloud = eu.i.posthog.com.
 
-  var LS_ANON = 'dawn-anon-id';
-  var LS_OFF = 'dawn-analytics-off';
-  var LS_LAST = 'dawn-last-visit';
+  var DEFAULT_OPTIONS = Object.freeze({
+    key: PH_KEY,               // PostHog public client key; '' = inert
+    host: PH_HOST,             // ingest host; events POST to <host>/batch/
+    game: '',                  // product slug (fleet-wide `game` property)
+    type: 'game',              // 'game' | 'app' | 'site' -> product_type
+    version: '',               // build tag -> game_version
+    errors: true,              // client error capture
+    flushIntervalMs: 5000,     // queue flush timer, ms
+    batchSize: 10,             // queue length that flushes at once
+    errorLimit: 5,             // error events per page load
+    errorMessageMaxLength: 200, // error message chars kept after scrubbing
+    storagePrefix: 'dawn'      // localStorage keys: <prefix>-anon-id, <prefix>-analytics-off, <prefix>-last-visit
+  });
+  /* ============================================================ */
 
   var state = {
     inited: false,
@@ -58,10 +74,27 @@
     queue: [],
     timer: null,
     errorsSent: 0,
-    errorSeen: {}
+    errorSeen: {},
+    key: DEFAULT_OPTIONS.key,
+    host: DEFAULT_OPTIONS.host,
+    flushIntervalMs: DEFAULT_OPTIONS.flushIntervalMs,
+    batchSize: DEFAULT_OPTIONS.batchSize,
+    errorLimit: DEFAULT_OPTIONS.errorLimit,
+    errorMessageMaxLength: DEFAULT_OPTIONS.errorMessageMaxLength,
+    storagePrefix: DEFAULT_OPTIONS.storagePrefix
   };
 
-  var MAX_ERRORS = 5; // error events per page load
+  // localStorage keys, from the storage prefix.
+  function lsAnon() { return state.storagePrefix + '-anon-id'; }
+  function lsOff() { return state.storagePrefix + '-analytics-off'; }
+  function lsLast() { return state.storagePrefix + '-last-visit'; }
+
+  // A caller value of the right kind wins; anything else keeps the default
+  // (a bad option must never break the product).
+  function pickStr(v, d) { return typeof v === 'string' ? v : d; }
+  function pickInt(v, d, min) {
+    return typeof v === 'number' && isFinite(v) && v >= min ? Math.floor(v) : d;
+  }
 
   function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
@@ -76,7 +109,7 @@
   }
 
   function optedOut() {
-    if (lsGet(LS_OFF) === '1') return true;
+    if (lsGet(lsOff()) === '1') return true;
     try { if (navigator.doNotTrack === '1' || window.doNotTrack === '1') return true; } catch (e) {}
     return false;
   }
@@ -105,7 +138,7 @@
       is_returning: state.isReturning,
       platform: platform(),
       $lib: 'dawn-analytics',
-      $lib_version: '1.3.0',
+      $lib_version: '1.4.0',
       // Guardrails — see header. A non-empty $ip is kept by PostHog ingestion
       // instead of the request IP (null/'' would be overwritten).
       $ip: '0.0.0.0',
@@ -126,7 +159,7 @@
   function send(events) {
     if (!events.length) return;
     var payload = JSON.stringify({
-      api_key: PH_KEY,
+      api_key: state.key,
       batch: events.map(function (e) {
         return {
           event: e.event,
@@ -136,7 +169,7 @@
         };
       })
     });
-    var url = PH_HOST + '/batch/';
+    var url = state.host.replace(/\/+$/, '') + '/batch/';
     try {
       if (navigator.sendBeacon) {
         var blob = new Blob([payload], { type: 'application/json' });
@@ -161,7 +194,7 @@
     if (!state.enabled) return;
     var p = mergeProps(baseProps(), props);
     state.queue.push({ event: event, properties: p, timestamp: new Date().toISOString() });
-    if (state.queue.length >= 10) flush();
+    if (state.queue.length >= state.batchSize) flush();
   }
 
   // ---- client error capture (v1.3.0) ----
@@ -175,7 +208,7 @@
       .replace(/[^\s@"'`]+@[^\s@"'`]+\.[a-z]{2,}/gi, '[email]')
       .replace(/(https?:\/\/[^\s?#"'`]*)[?#][^\s"'`]*/gi, '$1')
       .replace(/\d{5,}/g, '#')
-      .slice(0, 200);
+      .slice(0, state.errorMessageMaxLength);
   }
 
   // Same-origin file → its path; another origin → origin + path. Never a
@@ -197,7 +230,7 @@
   }
 
   function captureError(kind, message, source, line, col) {
-    if (state.errorsSent >= MAX_ERRORS) return;
+    if (state.errorsSent >= state.errorLimit) return;
     var msg = scrub(message);
     var src = where(source);
     var key = kind + '|' + msg + '|' + src + '|' + line;
@@ -237,20 +270,28 @@
     if (state.inited) return;
     state.inited = true;
     opts = opts || {};
-    state.game = opts.game || '';
-    state.type = opts.type || 'game';
-    state.version = opts.version || '';
-    if (!PH_KEY) return; // inert until key is configured
+    var D = DEFAULT_OPTIONS;
+    state.game = opts.game || D.game;
+    state.type = opts.type || D.type;
+    state.version = opts.version || D.version;
+    state.key = pickStr(opts.key, D.key);
+    state.host = pickStr(opts.host, '') || D.host;
+    state.flushIntervalMs = pickInt(opts.flushIntervalMs, D.flushIntervalMs, 1);
+    state.batchSize = pickInt(opts.batchSize, D.batchSize, 1);
+    state.errorLimit = pickInt(opts.errorLimit, D.errorLimit, 0);
+    state.errorMessageMaxLength = pickInt(opts.errorMessageMaxLength, D.errorMessageMaxLength, 1);
+    state.storagePrefix = pickStr(opts.storagePrefix, '') || D.storagePrefix;
+    if (!state.key) return; // inert until key is configured
     if (optedOut()) return;
 
-    var prev = lsGet(LS_ANON);
+    var prev = lsGet(lsAnon());
     state.isReturning = !!prev;
     state.anonId = prev || uuid();
-    if (!prev) lsSet(LS_ANON, state.anonId);
+    if (!prev) lsSet(lsAnon(), state.anonId);
 
-    var last = parseInt(lsGet(LS_LAST) || '0', 10);
+    var last = parseInt(lsGet(lsLast()) || '0', 10);
     var now = Date.now();
-    lsSet(LS_LAST, String(now));
+    lsSet(lsLast(), String(now));
 
     state.sessionId = uuid();
     state.startedAt = now;
@@ -262,9 +303,9 @@
       track('return_visit', { days_since_last: days });
     }
 
-    state.timer = setInterval(flush, 5000);
+    state.timer = setInterval(flush, state.flushIntervalMs);
 
-    if (opts.errors !== false) {
+    if ((typeof opts.errors === 'boolean' ? opts.errors : D.errors) !== false) {
       window.addEventListener('error', onError);
       window.addEventListener('unhandledrejection', onRejection);
     }
@@ -291,11 +332,11 @@
       track('analytics_optout', {}); // last event before shutdown, if enabled
       flush();
       state.enabled = false;
-      lsSet(LS_OFF, '1');
-      lsDel(LS_ANON);
+      lsSet(lsOff(), '1');
+      lsDel(lsAnon());
       if (state.timer) clearInterval(state.timer);
     } else {
-      lsDel(LS_OFF);
+      lsDel(lsOff());
       // Takes effect next session start (init already ran); flag for games to re-init on reload.
     }
   }
@@ -306,9 +347,9 @@
   // Returns the new ID, or '' when collection is off.
   function resetId() {
     flush();
-    if (!state.enabled) { lsDel(LS_ANON); return ''; }
+    if (!state.enabled) { lsDel(lsAnon()); return ''; }
     state.anonId = uuid();
-    lsSet(LS_ANON, state.anonId);
+    lsSet(lsAnon(), state.anonId);
     state.isReturning = false;
     state.sessionId = uuid();
     state.startedAt = Date.now();
@@ -321,6 +362,7 @@
     setOptOut: setOptOut,
     resetId: resetId,
     flush: flush,
+    DEFAULT_OPTIONS: DEFAULT_OPTIONS,
     _state: state // exposed for probes/tests only
   };
 })();

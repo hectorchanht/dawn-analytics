@@ -6,7 +6,7 @@ this text, or change its published promise to it, before that approval
 After approval, every Dawn product uses exactly this text with only the two
 slots filled; a product never words its own promise.
 
-The text describes what `browser/dawn-analytics.js` v1.3.0 actually sends, and
+The text describes what `browser/dawn-analytics.js` v1.4.0 actually sends, and
 the guardrail suite (`test/browser-guardrails.test.ts`) pins each claim. If the
 module changes what it collects, this file changes in the same commit.
 

@@ -111,7 +111,7 @@ describe('guardrail: no IP stored', () => {
 describe('guardrail: never bound to an account', () => {
   it('the module exposes no identify / alias surface', () => {
     const DA = load();
-    expect(Object.keys(DA).sort()).toEqual(['_state', 'flush', 'init', 'resetId', 'setOptOut', 'track']);
+    expect(Object.keys(DA).sort()).toEqual(['DEFAULT_OPTIONS', '_state', 'flush', 'init', 'resetId', 'setOptOut', 'track']);
   });
 
   it('distinct_id is the device-local random UUID, and no person profile is processed', async () => {

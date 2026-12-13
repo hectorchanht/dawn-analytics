@@ -117,6 +117,28 @@ describe('initAnalytics', () => {
   });
 });
 
+describe('DEFAULT_INIT_OPTIONS (config surface, conv-458)', () => {
+  it('holds every optional key at its pre-0.4.0 default, frozen', async () => {
+    const { lib } = await freshModule();
+    expect(lib.DEFAULT_INIT_OPTIONS).toEqual({ host: 'https://us.i.posthog.com', sessionRecording: false });
+    expect(Object.isFrozen(lib.DEFAULT_INIT_OPTIONS)).toBe(true);
+    expect(lib.DEFAULT_POSTHOG_HOST).toBe(lib.DEFAULT_INIT_OPTIONS.host);
+  });
+
+  it('is what initAnalytics reads when an option is left out', async () => {
+    const { lib, ph } = await freshModule();
+    lib.initAnalytics(BASE);
+    const cfg = ph.init.mock.calls[0][1];
+    expect(cfg.api_host).toBe(lib.DEFAULT_INIT_OPTIONS.host);
+    expect(cfg.disable_session_recording).toBe(!lib.DEFAULT_INIT_OPTIONS.sessionRecording);
+  });
+
+  it('the privacy guardrail is not an init option', async () => {
+    const { lib } = await freshModule();
+    for (const k of Object.keys(lib.DEFAULT_INIT_OPTIONS)) expect(k).not.toMatch(/^\$|ip|geoip|person|guard/i);
+  });
+});
+
 describe('identifyUser (retired in 0.2.0)', () => {
   it('throws for any input, before or after init, and never reaches the SDK', async () => {
     const { lib, ph } = await freshModule();
