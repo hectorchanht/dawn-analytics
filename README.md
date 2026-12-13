@@ -2,7 +2,7 @@
 
 **The fleet module (start here).** Every Dawn product — game, app or site —
 reports through ONE module: [`browser/dawn-analytics.js`](browser/dawn-analytics.js),
-a hand-rolled PostHog capture client (`$lib_version` **1.4.0**) that each product inlines byte-for-byte
+a hand-rolled PostHog capture client (`$lib_version` **1.5.0**) that each product inlines byte-for-byte
 (standard: 「Dawn 分析事件標準」 v1.1). This repo is its canonical home.
 
 - **Pseudonymous guardrails** (Hector 2026-11-20): a random, resettable

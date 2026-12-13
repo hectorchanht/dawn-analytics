@@ -1,7 +1,7 @@
 /* Dawn Game Analytics — shared fleet module (SINGLE SOURCE, do not fork per game).
  * Canonical source: github.com/hectorchanht/dawn-analytics browser/dawn-analytics.js
  * (inline THIS file byte-for-byte; `node scripts/check-inline.mjs <file>` proves a copy is current).
- * Standard: ~/workspace/dawn-game-analytics-standard.md (v1.1)
+ * Standard: ~/workspace/dawn-game-analytics-standard.md (v1.2)
  * Design: hand-rolled PostHog capture-API client. No autocapture, no session
  * recording, no person profiles, no cookies. Anonymous UUID only.
  * Pseudonymous guardrails (Hector 2026-11-20 ruling, v1.2.0), pinned by
@@ -138,7 +138,7 @@
       is_returning: state.isReturning,
       platform: platform(),
       $lib: 'dawn-analytics',
-      $lib_version: '1.4.0',
+      $lib_version: '1.5.0',
       // Guardrails — see header. A non-empty $ip is kept by PostHog ingestion
       // instead of the request IP (null/'' would be overwritten).
       $ip: '0.0.0.0',
@@ -314,7 +314,9 @@
       if (!state.enabled) return;
       var dur = Math.round((Date.now() - state.startedAt) / 1000);
       var p = baseProps();
-      p.duration_bucket = bucket(dur);
+      // v1.5.0: the standard (v1.2 §4) names this duration_s, sent as the
+      // coarse bucket; v1.4.0 and earlier sent an undeclared duration_bucket.
+      p.duration_s = bucket(dur);
       state.queue.push({ event: 'session_end', properties: p, timestamp: new Date().toISOString() });
       // v1.2.0: flush BEFORE disabling — v1.1.0 disabled first, so flush()
       // returned early and session_end (plus anything queued) was never sent.

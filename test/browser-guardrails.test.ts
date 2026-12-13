@@ -243,6 +243,20 @@ describe('session_end is actually sent (drift fix #1, event-dictionary probe)', 
   });
 });
 
+describe('session_end carries the standard\'s duration_s (dictionary v1.2 §4)', () => {
+  it('sends duration_s as the coarse bucket and no undeclared duration_bucket', async () => {
+    const DA = load();
+    DA.init({ game: 'testapp' });
+    DA.flush();
+    await events();
+    window.dispatchEvent(new Event('pagehide'));
+    const end = (await events()).find((e) => e.event === 'session_end');
+    expect(end).toBeDefined();
+    expect(end!.properties.duration_s).toBe('<60');
+    expect(end!.properties).not.toHaveProperty('duration_bucket');
+  });
+});
+
 describe('canonical inline checker', () => {
   it('passes the canonical file and fails a stale copy', async () => {
     const mod = await import('../scripts/check-inline.mjs');
