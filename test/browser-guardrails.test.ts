@@ -257,6 +257,34 @@ describe('session_end carries the standard\'s duration_s (dictionary v1.2 §4)',
   });
 });
 
+describe('run_end carries duration_s (dictionary v1.2 §4), timed by the module', () => {
+  it('adds the bucketed run time from the last run_start when the call site gives none', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const DA = load();
+      DA.init({ game: 'testapp' });
+      DA.track('run_start', {});
+      vi.setSystemTime(Date.now() + 75_000);
+      DA.track('run_end', { result: 'win' });
+      DA.flush();
+      const end = (await events()).find((e) => e.event === 'run_end');
+      expect(end!.properties.duration_s).toBe('60-300');
+      expect(end!.properties.result).toBe('win');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('keeps a call site\'s own duration_s and times a run_end with no run_start from session start', async () => {
+    const DA = load();
+    DA.init({ game: 'testapp' });
+    DA.track('run_end', { result: 'quit' });
+    DA.track('run_end', { result: 'lose', duration_s: '>900' });
+    DA.flush();
+    const ends = (await events()).filter((e) => e.event === 'run_end');
+    expect(ends.map((e) => e.properties.duration_s)).toEqual(['<60', '>900']);
+  });
+});
+
 describe('canonical inline checker', () => {
   it('passes the canonical file and fails a stale copy', async () => {
     const mod = await import('../scripts/check-inline.mjs');

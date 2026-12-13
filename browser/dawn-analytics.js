@@ -69,6 +69,7 @@
     version: '',
     sessionId: '',
     startedAt: 0,
+    runStartedAt: 0,
     anonId: '',
     isReturning: false,
     queue: [],
@@ -193,6 +194,15 @@
     if (optedOut()) { state.enabled = false; return; }
     if (!state.enabled) return;
     var p = mergeProps(baseProps(), props);
+    // v1.5.0: run_end needs duration_s (standard v1.2 §4, coarse bucket).
+    // The module times runs so no call site has to: from the last run_start,
+    // else from session start. A call site's own duration_s is kept.
+    var now = Date.now();
+    if (event === 'run_start') state.runStartedAt = now;
+    if (event === 'run_end' && !('duration_s' in p)) {
+      p.duration_s = bucket(Math.round((now - (state.runStartedAt || state.startedAt)) / 1000));
+      state.runStartedAt = 0;
+    }
     state.queue.push({ event: event, properties: p, timestamp: new Date().toISOString() });
     if (state.queue.length >= state.batchSize) flush();
   }

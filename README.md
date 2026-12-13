@@ -19,6 +19,10 @@ a hand-rolled PostHog capture client (`$lib_version` **1.5.0**) that each produc
   `DA.init({ …, errors: false })`; a user's opt-out / DNT stops it too.
   Pinned by `test/browser-errors.test.ts` (real jsdom page, a thrown error →
   exactly one event).
+- **Durations (module v1.5.0):** `session_end` and `run_end` carry the
+  standard's `duration_s` (coarse bucket `<60` / `60-300` / `300-900` / `>900`).
+  The module times runs itself (from the last `run_start`), so a call site
+  sends only `run_end {result}`. Pinned by `test/browser-guardrails.test.ts`.
 - **Adopt / update a product:** inline `browser/dawn-analytics.js` in the
   product's HTML shell, call `DA.init({ game: '<slug>', type: 'app'|'game'|'site', version })`,
   then prove the copy is current: `node scripts/check-inline.mjs <shell.html>`, and after deploy against the live page: `node scripts/check-inline.mjs https://<product>/` (read-only; a dead page fails)
